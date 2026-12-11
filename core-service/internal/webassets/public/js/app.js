@@ -1028,6 +1028,7 @@ function renderPage(page, params = {}) {
     Nav.syncShell(page);
 
     if (page === 'settings') {
+        setupPostHistory();
         // Auto-save: every Setting input is watched and a debounced
         // POST /api/config flushes 800 ms after the last edit. Manual
         // Save button still works as an early-flush escape hatch. Guests
@@ -1246,6 +1247,12 @@ function renderPage(page, params = {}) {
 
 // Register hash routes. Patterns documented in router.js.
 function registerRoutes() {
+    for(const path of ['/posts/:groupId','/posts/:groupId/:postId']){
+        router.route(path,({params,query})=>{
+            ensurePostsPage();renderPage('posts');
+            renderPosts(params.groupId,params.postId,query);
+        });
+    }
     // Tools pages + the old #/maintenance hashes (js/nav.js). First, so
     // `/settings/tools/...` wins over `/settings/:section` below.
     Nav.registerNavRoutes(router, renderPage);
@@ -2572,6 +2579,7 @@ function _ensureGalleryWindow(grid) {
 // window re-inserted on scroll): wire them into the thumbnail-eviction
 // + lazy-media observers, and flag cache-hit images as loaded.
 function _onGalleryTilesInserted(nodes) {
+    if(state.role==='admin')decoratePostTiles(nodes,state.files);
     const obs = _ensureTileWindowObserver();
     const imgs = [];
     for (const el of nodes) {
@@ -4119,6 +4127,8 @@ function resetGalleryFilter() {
 }
 
 function _paintTypeTabs() {
+    const postsTab=document.getElementById('channel-posts-tab');
+    if(postsTab)postsTab.hidden=!state.currentGroupId;
     const cur = state.currentFilter || 'all';
     document.querySelectorAll('#media-tabs .tab-item[data-type]').forEach((t) => {
         const on = (t.dataset.type || 'all') === cur;
@@ -4139,6 +4149,7 @@ function setGalleryType(type) {
 
 // ============ Media Tabs ============
 function setupMediaTabs() {
+    document.getElementById('channel-posts-tab')?.addEventListener('click',()=>{if(state.currentGroupId)openPosts(state.currentGroupId);});
     document.querySelectorAll('#media-tabs .tab-item[data-type]').forEach((tab) => {
         tab.setAttribute('role', 'button');
         tab.tabIndex = 0;
@@ -4856,3 +4867,4 @@ async function purgeAll() {
 
 // Start
 init();
+import { openPosts, renderPosts, ensurePostsPage, setupPostHistory, decoratePostTiles } from './posts.js';

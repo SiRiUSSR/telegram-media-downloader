@@ -9,12 +9,15 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 type postSummary struct {
-	ID             int64
-	Caption        string
-	Photos, Videos int
+	ID                   int64
+	Caption              string
+	Photos, Videos       int
+	Preview, PreviewKind string
+	Date                 int64
 }
 type postVersion struct {
 	ID, Date int64
@@ -28,6 +31,7 @@ type postItem struct {
 func registerPostRoutes(mux *http.ServeMux, a *App) {
 	bind := func(pattern string, f http.HandlerFunc) { mux.Handle(pattern, a.requireAdmin(f)) }
 	bind("GET /api/posts", a.listPosts)
+	bind("GET /api/post-links", a.postLinks)
 	bind("GET /api/posts/{id}", a.showPost)
 	bind("GET /api/post-files/{hash}", a.postFile)
 	bind("GET /api/post-history", func(w http.ResponseWriter, r *http.Request) {
@@ -52,6 +56,31 @@ func registerPostRoutes(mux *http.ServeMux, a *App) {
 	})
 }
 
+func (a *App) postLinks(w http.ResponseWriter, r *http.Request) {
+	ids := strings.Split(r.URL.Query().Get("ids"), ",")
+	if len(ids) > 500 {
+		writeJSONError(w, 400, "too many files")
+		return
+	}
+	result := map[string]int64{}
+	for _, id := range ids {
+		if _, err := strconv.ParseInt(id, 10, 64); err != nil {
+			continue
+		}
+		var post int64
+		err := a.db.Reader.QueryRowContext(r.Context(), "SELECT m.post_id FROM downloads d JOIN archive_messages m ON m.channel_id=d.group_id AND m.message_id=d.message_id WHERE d.id=?", id).Scan(&post)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			writeJSONError(w, 500, "read post links")
+			return
+		}
+		result[id] = post
+	}
+	writeJSON(w, 200, result)
+}
+
 func (a *App) listPosts(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	channel := q.Get("channel")
@@ -73,7 +102,10 @@ func (a *App) listPosts(w http.ResponseWriter, r *http.Request) {
 	}
 	cursor, _ := strconv.ParseInt(q.Get("before"), 10, 64)
 	rows, err := a.db.Reader.QueryContext(r.Context(), `SELECT p.id,(SELECT substr(i.caption,1,180) FROM archive_items i WHERE i.snapshot_id=s.id AND i.caption<>'' ORDER BY message_id LIMIT 1),
- sum(i.media_kind='photo'),sum(i.media_kind='video') FROM archive_posts p JOIN archive_snapshots s ON s.post_id=p.id AND s.is_current=1 JOIN archive_items i ON i.snapshot_id=s.id WHERE p.channel_id=? AND (?=0 OR p.id<?) AND (?='' OR EXISTS (SELECT 1 FROM archive_messages m WHERE m.post_id=p.id AND m.message_id=?)) GROUP BY p.id ORDER BY p.id DESC LIMIT 50`, channel, cursor, cursor, message, message)
+ sum(i.media_kind='photo'),sum(i.media_kind='video'),
+ coalesce((SELECT file_sha256 FROM archive_items WHERE snapshot_id=s.id AND file_sha256 IS NOT NULL ORDER BY media_kind='photo' DESC,message_id LIMIT 1),''),
+ coalesce((SELECT media_kind FROM archive_items WHERE snapshot_id=s.id AND file_sha256 IS NOT NULL ORDER BY media_kind='photo' DESC,message_id LIMIT 1),''),s.source_date
+ FROM archive_posts p JOIN archive_snapshots s ON s.post_id=p.id AND s.is_current=1 JOIN archive_items i ON i.snapshot_id=s.id WHERE p.channel_id=? AND (?=0 OR p.id<?) AND (?='' OR EXISTS (SELECT 1 FROM archive_messages m WHERE m.post_id=p.id AND m.message_id=?)) GROUP BY p.id ORDER BY p.id DESC LIMIT 50`, channel, cursor, cursor, message, message)
 	if err != nil {
 		writeJSONError(w, 500, "list posts")
 		return
@@ -83,7 +115,7 @@ func (a *App) listPosts(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var p postSummary
 		var c sql.NullString
-		if err = rows.Scan(&p.ID, &c, &p.Photos, &p.Videos); err != nil {
+		if err = rows.Scan(&p.ID, &c, &p.Photos, &p.Videos, &p.Preview, &p.PreviewKind, &p.Date); err != nil {
 			writeJSONError(w, 500, "read post")
 			return
 		}

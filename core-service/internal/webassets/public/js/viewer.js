@@ -647,7 +647,7 @@ export function openMediaViewer(index) {
     const postMessage=file.messageId || file.message_id;
     if(postChannel && (postMessage || file.id) && (!file.peer_id || file.peer_id==='self')){
         const button=document.createElement('button');button.type='button';button.id='viewer-source-post';
-        button.textContent='Открыть исходный пост'; button.onclick=()=>openPosts(postChannel,postMessage,file.id);
+        button.textContent='Открыть исходный пост'; button.onclick=()=>{closeMediaViewer();openPosts(postChannel,postMessage,file.id);};
         document.getElementById('modal-download')?.before(button);
     }
 

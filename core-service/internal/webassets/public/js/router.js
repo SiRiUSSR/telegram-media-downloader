@@ -36,6 +36,7 @@ let lastDispatchedHash = null;
 // surfaces operational state (Groups picker, Backfill jobs, Queue,
 // Engine controls) is admin-only on both the front and the back.
 const ADMIN_ROUTE_PREFIXES = [
+    '/posts',
     '/groups',
     '/backfill',
     '/queue',

@@ -1,82 +1,299 @@
-function element(tag, text) {
-    const node = document.createElement(tag);
-    if (text !== undefined) node.textContent = text;
-    return node;
+import { navigate } from "./router.js";
+import { getGroupName } from "./store.js";
+const node = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    e.className = cls || "";
+    if (text !== undefined) e.textContent = text;
+    return e;
+};
+async function request(url, options) {
+    const r = await fetch(url, options);
+    if (!r.ok) throw Error("Ошибка архива · " + r.status);
+    return r.json();
 }
-
-async function request(path, options) {
-    const response = await fetch(path, options);
-    if (!response.ok) throw new Error('Ошибка чтения архива (' + response.status + ')');
-    return response.json();
+function button(text, fn) {
+    const b = node("button", "posts-button", text);
+    b.type = "button";
+    b.onclick = fn;
+    return b;
 }
-
+function media(kind, hash, preview) {
+    const e = node(
+        kind === "video" ? "video" : "img",
+        preview ? "posts-cover" : "posts-media",
+    );
+    e.src = "/api/post-files/" + hash;
+    if (kind === "video") {
+        e.controls = !preview;
+        e.preload = "metadata";
+    } else {
+        e.alt = "Фото публикации";
+        e.loading = "lazy";
+    }
+    return e;
+}
+export function ensurePostsPage() {
+    let e = document.getElementById("page-posts");
+    if (!e) {
+        e = node("div", "posts-page hidden");
+        e.id = "page-posts";
+        document.getElementById("content-area").append(e);
+    }
+    return e;
+}
 export function openPosts(channel, message, download) {
-    const dialog = element('dialog');
-    dialog.style.cssText = 'width:min(48rem,94vw);max-height:86vh;overflow:auto;margin:auto;padding:1.5rem;border-radius:1rem;color:inherit;background:var(--tg-bg,#253245)';
-    const heading = element('h2','Посты');
-    const body = element('section');
-    const feedback = element('p');
-    feedback.setAttribute('role','status');
-    function action(label, callback) {
-        const button = element('button',label);
-        button.type = 'button';
-        button.className = 'p-2 rounded hover:bg-tg-hover';
-        button.onclick = () => Promise.resolve().then(callback).catch(e => {feedback.textContent=e.message;});
-        return button;
-    }
-    const close = action('Закрыть', () => dialog.close());
-    dialog.append(close,heading,feedback,body);
-    dialog.addEventListener('close', () => dialog.remove(),{once:true});
-    document.body.append(dialog);
-    dialog.showModal();
-
-    let sequence = 0;
-    async function detail(id, version) {
-        const token=++sequence;
-        const data=await request('/api/posts/'+id+(version?'?version='+version:''));
-        if(token!==sequence)return;
-        heading.textContent='Пост № '+id;
-        body.replaceChildren(action('← Посты канала',()=>list()));
-        const labels=element('label','История ');
-        const versions=element('select');
-        for(const v of data.versions){
-            const option=element('option',(v.Current?'Текущая · ':'')+new Date(v.Date*1000).toLocaleString()+' · № '+v.ID);
-            option.value=v.ID; option.selected=v.ID===data.selected;versions.append(option);
+    const q = new URLSearchParams();
+    if (message) q.set("message", message);
+    else if (download) q.set("download", download);
+    navigate("/posts/" + encodeURIComponent(channel) + (q.size ? "?" + q : ""));
+}
+let generation = 0;
+export async function decoratePostTiles(tiles, files) {
+    const local = Array.from(tiles).filter(
+        (t) => t.dataset.id && !t.dataset.peerId,
+    );
+    try {
+        for (let start = 0; start < local.length; start += 500) {
+            const batch = local.slice(start, start + 500),
+                links = await request(
+                    "/api/post-links?ids=" +
+                        batch.map((t) => t.dataset.id).join(","),
+                );
+            for (const tile of batch) {
+                const post = links[tile.dataset.id],
+                    file = files[Number(tile.dataset.index)];
+                if (
+                    !post ||
+                    !tile.isConnected ||
+                    !file ||
+                    tile.querySelector(".post-tile-link")
+                )
+                    continue;
+                const a = node("a", "post-tile-link", "▤ Пост");
+                a.href =
+                    "#/posts/" +
+                    encodeURIComponent(file.groupId || file.group_id) +
+                    "/" +
+                    post;
+                a.title = "Открыть публикацию";
+                a.onclick = (e) => e.stopPropagation();
+                tile.append(a);
+            }
         }
-        versions.onchange=()=>detail(id,versions.value).catch(e=>{feedback.textContent=e.message;});
-        labels.append(versions);body.append(labels);
-        for(const i of data.items){
-            if(i.Caption){const p=element('p',i.Caption);p.style.whiteSpace='pre-wrap';p.className='my-4';body.append(p);}
-            if(!i.Kind)continue;
-            if(!i.Hash){body.append(element('p','Файл ожидает загрузки'));continue;}
-            const media=element(i.Kind==='video'?'video':'img');
-            if(i.Kind==='video'){media.controls=true;media.preload='metadata';}else{media.alt='Фото из публикации';media.loading='lazy';}
-            media.style.cssText='display:block;max-width:100%;margin:1rem auto;max-height:60vh';
-            media.src='/api/post-files/'+i.Hash;body.append(media);
-        }
+    } catch (e) {
+        console.warn("post links", e);
     }
-    async function list(before, lookup) {
-        const token=++sequence;
-        const q=new URLSearchParams({channel});
-        if(before)q.set('before',before);
-        if(lookup){if(message)q.set('message',message);else q.set('download',download);}
-        const rows=await request('/api/posts?'+q);
-        if(token!==sequence)return;
-        if(lookup && rows.length)return detail(rows[0].ID);
-        heading.textContent='Посты канала';
-        body.replaceChildren();
-        const label=element('label',' Сохранять историю во всех каналах');
-        const check=element('input');check.type='checkbox';check.checked=await request('/api/post-history');
-        check.onchange=async()=>{check.disabled=true;try{await request('/api/post-history',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(check.checked)});}catch(e){check.checked=!check.checked;feedback.textContent=e.message;}finally{check.disabled=false;}};
-        label.prepend(check);body.append(label);
-        if(!rows.length)body.append(element('p',lookup?'Исходный пост ещё не сохранён':'Постов пока нет'));
-        for(const row of rows){
-            const count=row.Photos||row.Videos?'Фото: '+row.Photos+' · Видео: '+row.Videos:'Только текст';
-            const button=action((row.Caption||'Пост № '+row.ID)+' · '+count,()=>detail(row.ID));
-            button.style.display='block';body.append(button);
+}
+export async function renderPosts(channel, id, query = {}) {
+    const token = ++generation,
+        root = ensurePostsPage(),
+        head = node("header", "posts-header"),
+        title = node("div");
+    title.append(
+        node("p", "posts-muted", getGroupName(channel)),
+        node("h1", "posts-heading", id ? "Публикация" : "Посты"),
+    );
+    head.append(
+        title,
+        button("Галерея канала", () =>
+            navigate("/viewer/" + encodeURIComponent(channel)),
+        ),
+    );
+    const body = node("section");
+    root.replaceChildren(head, body);
+    body.append(node("p", "posts-muted", "Загрузка…"));
+    try {
+        if (!id) {
+            const rows = await request(
+                "/api/posts?" + new URLSearchParams({ channel, ...query }),
+            );
+            if (token !== generation) return;
+            if ((query.message || query.download) && rows.length) {
+                navigate(
+                    "/posts/" + encodeURIComponent(channel) + "/" + rows[0].ID,
+                );
+                return;
+            }
+            body.replaceChildren();
+            const grid = node("div", "posts-grid");
+            if (!rows.length)
+                body.append(
+                    node("p", "posts-empty", "Сохранённых постов пока нет"),
+                );
+            for (const row of rows) {
+                const card = node("a", "posts-card");
+                card.href =
+                    "#/posts/" + encodeURIComponent(channel) + "/" + row.ID;
+                const cover = node("div", "posts-preview");
+                cover.append(
+                    row.Preview
+                        ? media(row.PreviewKind, row.Preview, true)
+                        : node(
+                              "span",
+                              "posts-muted",
+                              row.Photos || row.Videos
+                                  ? "Медиа загружается"
+                                  : "Текстовая публикация",
+                          ),
+                );
+                const copy = node("div", "posts-card-body");
+                copy.append(
+                    node(
+                        "p",
+                        "posts-card-caption",
+                        row.Caption || "Без описания",
+                    ),
+                    node(
+                        "p",
+                        "posts-muted",
+                        [
+                            row.Photos ? row.Photos + " фото" : "",
+                            row.Videos ? row.Videos + " видео" : "",
+                        ]
+                            .filter(Boolean)
+                            .join(" · ") || "Только текст",
+                    ),
+                );
+                card.append(cover, copy);
+                grid.append(card);
+            }
+            body.append(grid);
+            if (rows.length === 50)
+                body.append(
+                    button("Следующие посты", () =>
+                        navigate(
+                            "/posts/" +
+                                encodeURIComponent(channel) +
+                                "?before=" +
+                                rows.at(-1).ID,
+                        ),
+                    ),
+                );
+            return;
         }
-        if(rows.length===50)body.append(action('Следующие посты',()=>list(rows.at(-1).ID)));
-        if(before || lookup)body.append(action('К началу списка',()=>list()));
+        const data = await request(
+            "/api/posts/" +
+                id +
+                (query.version
+                    ? "?version=" + encodeURIComponent(query.version)
+                    : ""),
+        );
+        if (token !== generation) return;
+        body.replaceChildren(
+            button("← Посты канала", () => openPosts(channel)),
+        );
+        const layout = node("div", "posts-detail"),
+            gallery = node("section", "posts-gallery"),
+            aside = node("aside", "posts-aside");
+        for (const item of data.items.filter((i) => i.Kind)) {
+            const figure = node("figure", "posts-figure");
+            figure.append(
+                item.Hash
+                    ? media(item.Kind, item.Hash, false)
+                    : node("p", "posts-empty", "Файл ожидает загрузки"),
+            );
+            gallery.append(figure);
+        }
+        if (!gallery.children.length)
+            gallery.append(node("p", "posts-empty", "Текстовая публикация"));
+        const description = node("section", "posts-panel");
+        description.append(node("h2", "posts-label", "Описание"));
+        const texts = [
+            ...new Set(data.items.map((i) => i.Caption).filter(Boolean)),
+        ];
+        for (const text of texts)
+            description.append(node("p", "posts-description", text));
+        if (!texts.length)
+            description.append(
+                node("p", "posts-muted", "Описание отсутствует"),
+            );
+        const info = node("section", "posts-panel");
+        info.append(node("h2", "posts-label", "История публикации"));
+        const select = node("select", "posts-select");
+        select.setAttribute("aria-label", "Версия публикации");
+        for (const v of data.versions) {
+            const opt = node(
+                "option",
+                "",
+                (v.Current ? "Текущая · " : "") +
+                    new Date(v.Date * 1000).toLocaleString(),
+            );
+            opt.value = v.ID;
+            opt.selected = v.ID === data.selected;
+            select.append(opt);
+        }
+        select.onchange = () =>
+            navigate(
+                "/posts/" +
+                    encodeURIComponent(channel) +
+                    "/" +
+                    id +
+                    "?version=" +
+                    select.value,
+            );
+        info.append(
+            select,
+            node(
+                "p",
+                "posts-muted",
+                "Пост № " + id + " · Версия № " + data.selected,
+            ),
+            node(
+                "p",
+                "posts-muted",
+                "Сообщения Telegram · " +
+                    data.items.map((i) => i.MessageID).join(", "),
+            ),
+        );
+        aside.append(description, info);
+        layout.append(gallery, aside);
+        body.append(layout);
+    } catch (e) {
+        if (token === generation)
+            body.replaceChildren(
+                node("p", "posts-empty", e.message),
+                button("Повторить", () => renderPosts(channel, id, query)),
+            );
     }
-    list(null,message || download).catch(e=>{feedback.textContent=e.message;});
+}
+export async function setupPostHistory() {
+    const root = document.getElementById("post-history-setting");
+    if (!root) return;
+    try {
+        const input = node("input", "posts-toggle");
+        input.type = "checkbox";
+        input.checked = await request("/api/post-history");
+        const label = node("label", "posts-setting"),
+            text = node("span"),
+            status = node("p", "posts-muted");
+        status.setAttribute("role", "status");
+        text.append(
+            node("strong", "", "Сохранять историю постов"),
+            node(
+                "span",
+                "posts-muted",
+                "Для всех каналов. Сохранённые версии доступны после отключения.",
+            ),
+        );
+        input.onchange = async () => {
+            input.disabled = true;
+            try {
+                await request("/api/post-history", {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(input.checked),
+                });
+                status.textContent = "Сохранено";
+            } catch (e) {
+                input.checked = !input.checked;
+                status.textContent = e.message;
+            } finally {
+                input.disabled = false;
+            }
+        };
+        label.append(input, text);
+        root.replaceChildren(label, status);
+    } catch (e) {
+        root.textContent = e.message;
+    }
 }

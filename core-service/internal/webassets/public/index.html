@@ -125,6 +125,7 @@
          the service worker shell cache. The SW also picks /css/* up via the
          isStaticAsset filter in sw.js. -->
     <link rel="stylesheet" href="/css/main.css">
+    <link rel="stylesheet" href="/css/posts.css">
     <!-- Prebuilt Tailwind utilities (checked into the embedded assets, generated from
          scripts/tailwind.config.cjs — do not edit by hand). Replaces the
          in-browser Play CDN, which recompiled CSS on every load and on
@@ -518,6 +519,7 @@
                 <div class="tab-item" data-type="videos" data-i18n="viewer.tab.videos">Videos</div>
                 <div class="tab-item" data-type="documents" data-i18n="viewer.tab.documents">Files</div>
                 <div class="tab-item" data-type="audio" data-i18n="viewer.tab.audio">Audio</div>
+                <button type="button" class="tab-item" id="channel-posts-tab" data-admin-only>Посты</button>
                 <!-- Gallery scope chip — federated gallery toggle (Layer 1).
                      Hidden by default; app.js reveals it once it knows the
                      cluster has at least one paired peer. The popover menu
@@ -797,6 +799,7 @@
                     </button>
 
                     <section id="settings-system" role="tabpanel" data-admin-only class="settings-section space-y-4 mb-6">
+                        <div id="post-history-setting" class="posts-panel"></div>
 
                     <!-- Realtime monitor card. Drives the engine lifecycle
                          (start/stop/restart) and surfaces queue + active +

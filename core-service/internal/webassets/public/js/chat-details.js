@@ -1,4 +1,3 @@
-import { openPosts } from './posts.js';
 // Chat details — the page at #/groups/<id>.
 //
 // Replaces the three-tab Group Settings modal with one page: the chat's
@@ -834,7 +833,6 @@ function render() {
     el.classList.add('cd-page');
     el.innerHTML = `
         <div class="cd-topbar">
-            <button type="button" class="tg-btn" data-cd-posts>Посты</button>
             <button type="button" class="cd-back" data-cd-back>
                 <i class="ri-arrow-left-line" aria-hidden="true"></i>
                 <span>${escapeHtml(i18nT('chat.back', 'Back'))}</span>
@@ -1996,7 +1994,6 @@ function repositionOpenSearchSelects() {
 
 let wired = false;
 function wire(el) {
-    el.querySelector('[data-cd-posts]')?.addEventListener('click',()=>openPosts(cur.id));
     if (wired) return;
     wired = true;
     el.addEventListener('click', onClick);
