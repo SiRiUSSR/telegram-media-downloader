@@ -48,6 +48,104 @@ export function openPosts(channel, message, download) {
     navigate("/posts/" + encodeURIComponent(channel) + (q.size ? "?" + q : ""));
 }
 let generation = 0;
+function renderPostGallery(gallery, items) {
+    if (!items.length) {
+        gallery.append(node("p", "posts-empty", "Текстовая публикация"));
+        return;
+    }
+    const stage = node("figure", "posts-figure posts-stage");
+    const strip = node("div", "posts-thumbnails");
+    strip.setAttribute("aria-label", "Вложения публикации");
+    const counter = node("p", "posts-muted");
+    let current = 0;
+    function select(index) {
+        stage.querySelectorAll("video").forEach(v => v.pause());
+        current = index;
+        const item = items[index];
+        stage.replaceChildren();
+        if (item.Hash) {
+            const full = media(item.Kind, item.Hash, false);
+            if (item.Kind === "photo") {
+                const enlarge = button("", () => openPostLightbox(items, current));
+                enlarge.className = "posts-enlarge";
+                enlarge.setAttribute("aria-label", "Увеличить фото");
+                enlarge.append(full);
+                stage.append(enlarge);
+            } else {
+                stage.append(full);
+                stage.append(button("Развернуть видео", () => openPostLightbox(items, current)));
+            }
+        } else {
+            stage.append(node("p", "posts-empty", "Файл ожидает загрузки"));
+        }
+        [...strip.children].forEach((thumb, i) => thumb.setAttribute("aria-pressed", String(i === index)));
+        counter.textContent = (index + 1) + " / " + items.length;
+    }
+    items.forEach((item, index) => {
+        const thumb = button("", () => select(index));
+        thumb.className = "posts-thumbnail";
+        thumb.setAttribute("aria-label", (item.Kind === "video" ? "Видео " : "Фото ") + (index + 1));
+        thumb.append(item.Hash ? media(item.Kind, item.Hash, true) : node("span", "", "…"));
+        if (item.Kind === "video") thumb.append(node("span", "posts-video-label", "▶"));
+        strip.append(thumb);
+    });
+    gallery.append(stage, strip, counter);
+    select(0);
+}
+
+function openPostLightbox(items, start) {
+    const available = items.filter(item => item.Hash);
+    let index = Math.max(0, available.indexOf(items[start]));
+    if (!available.length) return;
+    const dialog = node("dialog", "posts-lightbox");
+    const toolbar = node("div", "posts-lightbox-toolbar");
+    const canvas = node("div", "posts-lightbox-canvas");
+    const status = node("span", "");
+    let scale = 1;
+    function zoom(delta) {
+        const image = canvas.querySelector("img");
+        if (!image) return;
+        scale = Math.min(4, Math.max(1, scale + delta));
+        image.style.transform = "scale(" + scale + ")";
+    }
+    function show(next) {
+        canvas.querySelectorAll("video").forEach(video => video.pause());
+        index = (next + available.length) % available.length;
+        scale = 1;
+        const item = available[index];
+        const content = media(item.Kind, item.Hash, false);
+        if (item.Kind === "photo") content.ondblclick = () => zoom(scale === 1 ? 1 : -3);
+        canvas.replaceChildren(content);
+        canvas.scrollTo(0, 0);
+        status.textContent = (index + 1) + " / " + available.length;
+    }
+    toolbar.append(
+        button("←", () => show(index - 1)),
+        status,
+        button("→", () => show(index + 1)),
+        button("−", () => zoom(-0.5)),
+        button("+", () => zoom(0.5)),
+        button("Закрыть", () => dialog.close()),
+    );
+    toolbar.children[0].setAttribute("aria-label", "Предыдущее вложение");
+    toolbar.children[2].setAttribute("aria-label", "Следующее вложение");
+    dialog.setAttribute("aria-label", "Просмотр вложений публикации");
+    dialog.append(toolbar, canvas);
+    dialog.addEventListener("keydown", event => {
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+            event.preventDefault();
+            show(index + (event.key === "ArrowRight" ? 1 : -1));
+        }
+    });
+    dialog.addEventListener("close", () => {
+        canvas.querySelectorAll("video").forEach(video => video.pause());
+        dialog.remove();
+    }, {once: true});
+    document.body.append(dialog);
+    dialog.showModal();
+    show(index);
+}
+
 export async function decoratePostTiles(tiles, files) {
     const local = Array.from(tiles).filter(
         (t) => t.dataset.id && !t.dataset.peerId,
@@ -185,17 +283,7 @@ export async function renderPosts(channel, id, query = {}) {
         const layout = node("div", "posts-detail"),
             gallery = node("section", "posts-gallery"),
             aside = node("aside", "posts-aside");
-        for (const item of data.items.filter((i) => i.Kind)) {
-            const figure = node("figure", "posts-figure");
-            figure.append(
-                item.Hash
-                    ? media(item.Kind, item.Hash, false)
-                    : node("p", "posts-empty", "Файл ожидает загрузки"),
-            );
-            gallery.append(figure);
-        }
-        if (!gallery.children.length)
-            gallery.append(node("p", "posts-empty", "Текстовая публикация"));
+        renderPostGallery(gallery, data.items.filter((i) => i.Kind));
         const description = node("section", "posts-panel");
         description.append(node("h2", "posts-label", "Описание"));
         const texts = [
