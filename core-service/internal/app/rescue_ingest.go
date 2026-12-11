@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/botnick/telegram-media-downloader/core-service/internal/posts"
 	"github.com/botnick/telegram-media-downloader/core-service/internal/ws"
 	"github.com/gotd/td/tg"
 )
@@ -18,7 +19,21 @@ func (a *App) observeRescueUpdate(ctx context.Context, account string, update tg
 		if u.ChannelID <= 0 || u.ChannelID > math.MaxInt64-1000000000000 {
 			return errors.New("invalid source-delete channel")
 		}
-		return a.markRescued(ctx, account, u.ChannelID, u.Messages)
+		if err := a.markRescued(ctx, account, u.ChannelID, u.Messages); err != nil {
+			return err
+		}
+		cfg, err := a.config.Load(ctx)
+		if err != nil {
+			return err
+		}
+		group := urlGroup(cfg, strconv.FormatInt(-1000000000000-u.ChannelID, 10))
+		if group == nil || group["enabled"] != true || group["suspended"] == true {
+			return nil
+		}
+		if pin := toString(group["monitorAccount"]); pin != "" && pin != account {
+			return nil
+		}
+		return posts.RemoveMembers(ctx, a.db.Writer, toString(group["id"]), u.Messages)
 	case *tg.UpdateDeleteMessages:
 		return a.markRescued(ctx, account, 0, u.Messages)
 	}

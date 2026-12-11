@@ -7,6 +7,8 @@ import (
 	"github.com/gotd/td/tg"
 )
 
+var ErrDeletedMessage = errors.New("Telegram confirmed that the message is empty")
+
 func (a *Account) ReadMessage(ctx context.Context, dialog Dialog, id int) (*RefreshedMessage, error) {
 	return readMessage(ctx, a.API(), dialog, id)
 }
@@ -55,6 +57,9 @@ func readMessage(ctx context.Context, api messageAPI, dialog Dialog, id int) (*R
 	}
 	message, ok := messages[0].(*tg.Message)
 	if !ok {
+		if empty, ok := messages[0].(*tg.MessageEmpty); ok && (empty.PeerID == nil || samePeer(empty.PeerID, peer)) {
+			return nil, ErrDeletedMessage
+		}
 		if service, ok := messages[0].(*tg.MessageService); ok && samePeer(service.PeerID, peer) {
 			return nil, ErrNoMedia
 		}

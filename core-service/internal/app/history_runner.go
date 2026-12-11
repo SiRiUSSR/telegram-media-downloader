@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/botnick/telegram-media-downloader/core-service/internal/engine"
+	"github.com/botnick/telegram-media-downloader/core-service/internal/posts"
 	"github.com/botnick/telegram-media-downloader/core-service/internal/telegram"
 	"github.com/botnick/telegram-media-downloader/core-service/internal/ws"
 	"github.com/gotd/td/tg"
@@ -107,6 +108,7 @@ func (a *App) runHistory(ctx context.Context, id string) error {
 	lastPending := -1
 	lastForwardPending := -1
 	lastReceived := a.monitor.BytesReceived()
+	checkedAlbums := map[int64]bool{}
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -191,6 +193,12 @@ func (a *App) runHistory(ctx context.Context, id string) error {
 				if err != nil {
 					return err
 				}
+			}
+			if allowed && j.Mode == "rescan" && message.GroupedID != 0 && !checkedAlbums[message.GroupedID] {
+				if err := a.rescanAlbum(ctx, session, dialog, target.ID, message); err != nil {
+					return err
+				}
+				checkedAlbums[message.GroupedID] = true
 			}
 			if err = a.checkpointHistory(ctx, id, session, raw.GetID(), message, target, allowed); err != nil {
 				return err
@@ -391,13 +399,22 @@ func (a *App) checkpointHistory(ctx context.Context, id string, session *engine.
 		if target.ID != j.GroupID {
 			return errors.New("history filter selected another group")
 		}
-		if scanRoute == "direct" || scanRoute == "both" {
+		if obs, ok := posts.FromMessage(target.ID, message); ok {
+			if _, err = posts.ApplyTx(ctx, tx, obs); err != nil {
+				return err
+			}
+			if err = engine.QueueArchive(ctx, tx, session.AccountID, target.ID, message); err != nil {
+				return err
+			}
+		}
+		_, mediaErr := telegram.MessageAttachment(message)
+		if (scanRoute == "direct" || scanRoute == "both") && mediaErr == nil {
 			queuedForward, err = insertDirectScanTx(ctx, tx, target.ID, target.Name, accountID, directSettings, cfg, forwardLimit, message)
 			if err != nil {
 				return err
 			}
 		}
-		if !directOnly {
+		if !directOnly && mediaErr == nil {
 			var changed bool
 			workID, changed, err = session.QueueTx(ctx, tx, target, message, j.Mode == "rescan")
 			if err != nil {

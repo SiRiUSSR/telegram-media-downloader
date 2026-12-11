@@ -8,6 +8,7 @@ import (
 
 	"github.com/botnick/telegram-media-downloader/core-service/internal/download"
 	"github.com/botnick/telegram-media-downloader/core-service/internal/engine"
+	"github.com/botnick/telegram-media-downloader/core-service/internal/posts"
 	"github.com/botnick/telegram-media-downloader/core-service/internal/rescue"
 	"github.com/botnick/telegram-media-downloader/core-service/internal/telegram"
 	"github.com/botnick/telegram-media-downloader/core-service/internal/ws"
@@ -17,6 +18,14 @@ import (
 // IngestTelegram is the common application boundary for live messages and
 // history. Account runners supply their own authenticated media transport.
 func (a *App) IngestTelegram(ctx context.Context, message *tg.Message, groupName string, transport telegram.MediaDownloader) (download.Record, error) {
+	if obs, ok := posts.FromMessage(telegram.MessageChannelID(message), message); ok {
+		if _, err := posts.Apply(ctx, a.db.Writer, obs); err != nil {
+			return download.Record{}, err
+		}
+		if _, err := telegram.MessageAttachment(message); errors.Is(err, telegram.ErrNoMedia) {
+			return download.Record{}, nil
+		}
+	}
 	return a.ingestTelegram(ctx, message, "", groupName, "", transport)
 }
 func (a *App) ingestTelegram(ctx context.Context, message *tg.Message, groupID, groupName, accountID string, transport telegram.MediaDownloader) (download.Record, error) {
@@ -125,6 +134,11 @@ func (a *App) ingestTelegramWithForward(ctx context.Context, message *tg.Message
 		return record, failure
 	}
 	outcome := "downloaded"
+	if origin != "stories" && (attachment.Type == "photo" || attachment.Type == "video") {
+		if err := a.archiveDownload(ctx, groupID, message, record); err != nil {
+			return record, a.failProcessingAttempt(context.WithoutCancel(ctx), attemptID, err)
+		}
+	}
 	if record.Skipped {
 		outcome = "duplicate_skipped"
 	} else if record.Reused {

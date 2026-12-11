@@ -16,10 +16,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-//go:embed schema.sql engine_schema.sql
+//go:embed schema.sql engine_schema.sql posts_schema.sql
 var schemaFS embed.FS
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 // SchemaVersion is the database schema this build writes. A full backup
 // records it, and restore refuses a backup from a newer schema.
@@ -394,6 +394,24 @@ func RunMigrations(ctx context.Context, db *sql.DB) (int, error) {
 		return 0, err
 	}
 	if _, err := db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_media_facts ON downloads(file_type, media_duration_ms, media_width, media_height) WHERE media_width IS NOT NULL OR media_duration_ms IS NOT NULL`); err != nil {
+		return 0, err
+	}
+	postSchema, err := schemaFS.ReadFile("posts_schema.sql")
+	if err != nil {
+		return 0, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, string(postSchema)); err != nil {
+		return 0, fmt.Errorf("create post archive: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE tgdl_schema_meta SET version=? WHERE version=1", schemaVersion); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
 	var version int

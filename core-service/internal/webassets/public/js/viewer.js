@@ -1,3 +1,4 @@
+import { openPosts } from './posts.js';
 import { state } from './store.js';
 import { formatDate, showToast } from './utils.js';
 import { attachSwipe, attachDragDismiss } from './gestures.js';
@@ -640,6 +641,15 @@ export function openMediaViewer(index) {
     state.currentFileIndex = index;
     const file = state.files[index];
     if (!file) return;
+
+    document.getElementById('viewer-source-post')?.remove();
+    const postChannel=file.groupId || file.group_id || state.currentGroupId;
+    const postMessage=file.messageId || file.message_id;
+    if(postChannel && (postMessage || file.id) && (!file.peer_id || file.peer_id==='self')){
+        const button=document.createElement('button');button.type='button';button.id='viewer-source-post';
+        button.textContent='Открыть исходный пост'; button.onclick=()=>openPosts(postChannel,postMessage,file.id);
+        document.getElementById('modal-download')?.before(button);
+    }
 
     const modal = document.getElementById('media-modal');
     const imageContainer = document.getElementById('image-container');

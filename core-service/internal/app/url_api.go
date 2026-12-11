@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/botnick/telegram-media-downloader/core-service/internal/engine"
+	"github.com/botnick/telegram-media-downloader/core-service/internal/posts"
 	"github.com/botnick/telegram-media-downloader/core-service/internal/telegram"
 	"github.com/botnick/telegram-media-downloader/core-service/internal/ws"
+	"github.com/gotd/td/tg"
 )
 
 func registerURLRoutes(mux *http.ServeMux, a *App) {
@@ -248,9 +250,11 @@ func (a *App) acceptMessageURL(r *http.Request, link telegram.MessageLink, resul
 	}
 	media, err := telegram.MessageAttachment(fresh.Message)
 	if errors.Is(err, telegram.ErrNoMedia) {
-		return errors.New("Message has no downloadable media")
-	}
-	if err != nil {
+		if fresh.Message.Message == "" {
+			return errors.New("Message has no downloadable media")
+		}
+		media.GroupID, media.MessageID = telegram.MessageChannelID(fresh.Message), int64(fresh.Message.ID)
+	} else if err != nil {
 		return err
 	}
 	if media.GroupID != dialog.ID || media.MessageID != int64(link.MessageID) {
@@ -259,7 +263,31 @@ func (a *App) acceptMessageURL(r *http.Request, link telegram.MessageLink, resul
 	if fresh.Dialog != nil && fresh.Dialog.ID == dialog.ID {
 		dialog.Name, dialog.Username = fresh.Dialog.Name, fresh.Dialog.Username
 	}
-	name, accepted, err := a.queueMessageURL(ctx, session, dialog, fresh, epoch)
+	batch := []*telegram.RefreshedMessage{fresh}
+	if album := fresh.Message.GroupedID; album != 0 {
+		floor := max(0, link.MessageID-100)
+		cursor := min(link.MessageID+100, 2147483647)
+		for cursor > floor {
+			page, e := session.Page(dialog, telegram.HistoryRequest{OffsetID: cursor, MinID: floor, Limit: 100})
+			if e != nil {
+				return e
+			}
+			for _, raw := range page.Messages {
+				if m, ok := raw.(*tg.Message); ok && m.GroupedID == album && m.ID != link.MessageID {
+					batch = append(batch, &telegram.RefreshedMessage{Message: m, Entities: page.Entities})
+				}
+			}
+			if page.Done || len(page.Messages) == 0 {
+				break
+			}
+			if page.NextOffset >= cursor {
+				return errors.New("album history did not advance")
+			}
+			cursor = page.NextOffset
+		}
+	}
+	name, count, err := a.queueExplicitMessages(ctx, session, dialog, batch, epoch)
+	accepted := count > 0 || err == nil
 	if err != nil {
 		return err
 	}
@@ -342,6 +370,15 @@ func (a *App) queueExplicitMessages(ctx context.Context, session *engine.Message
 	ids := []int64{}
 	count := 0
 	for n, fresh := range messages {
+		if obs, ok := posts.FromMessage(targets[n].ID, fresh.Message); ok && session.Origin() != "stories" {
+			if _, e := posts.ApplyTx(ctx, tx, obs); e != nil {
+				return "", 0, e
+			}
+			if _, e := telegram.MessageAttachment(fresh.Message); errors.Is(e, telegram.ErrNoMedia) {
+				count++
+				continue
+			}
+		}
 		id, accepted, e := session.QueueTx(ctx, tx, targets[n], fresh.Message, true, fresh.PTS)
 		if e != nil {
 			return "", 0, e

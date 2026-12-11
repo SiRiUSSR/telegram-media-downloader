@@ -342,6 +342,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	registerConfigWriteRoutes(mux, a)
 	registerMediaRoutes(mux, a)
 	registerArchiveRoutes(mux, a)
+	registerPostRoutes(mux, a)
 	registerBackupRoutes(mux, a)
 	registerFullBackupRoutes(mux, a)
 	registerShareRoutes(mux, a)
@@ -390,6 +391,8 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	a.startAmbient()
 	a.resumeSeekbarBuild()
 	a.faces.resume()
+	a.bootWG.Add(1)
+	go func() { defer a.bootWG.Done(); a.runArchiveRetries() }()
 	return a, nil
 }
 

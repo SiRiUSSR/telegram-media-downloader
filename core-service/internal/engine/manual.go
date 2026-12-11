@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strconv"
 	"sync"
@@ -58,6 +59,10 @@ func (c *Controller) OpenStories(ctx context.Context, accountID string) (*Messag
 }
 
 func (s *MessageSession) Origin() string { return s.origin }
+
+func (s *MessageSession) DownloadArchive(media telegram.Attachment, w io.Writer) error {
+	return s.run.accounts[s.AccountID].DownloadMedia(s.ctx, media, w)
+}
 
 type storySource interface {
 	ListPeerStories(context.Context, telegram.Dialog, string) (telegram.PeerStoryList, error)
@@ -246,7 +251,9 @@ func (s *MessageSession) Filter(ctx context.Context, message *tg.Message, entiti
 		return Target{}, false, err
 	}
 	if _, err := telegram.MessageAttachment(message); errors.Is(err, telegram.ErrNoMedia) {
-		return Target{}, false, nil
+		if message == nil || message.Message == "" {
+			return Target{}, false, nil
+		}
 	} else if err != nil {
 		return Target{}, false, err
 	}

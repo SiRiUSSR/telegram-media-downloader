@@ -1,0 +1,16 @@
+name: photostudio-posts-preview
+services:
+  collector:
+    image: photostudio/tgdl:3.7.0-posts-dev
+    build: .
+    ports:
+      - "127.0.0.1:3307:3000"
+    environment:
+      TGDL_DATA_DIR: /app/data
+      TGDL_DOWNLOADS_DIR: /app/media
+    volumes:
+      - preview_state:/app/data
+      - preview_media:/app/media
+volumes:
+  preview_state:
+  preview_media:

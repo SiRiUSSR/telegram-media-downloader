@@ -82,6 +82,11 @@ func enqueueWork(ctx context.Context, db queueWriter, accountID string, target T
 	if target.ID == "" {
 		target.ID = media.GroupID
 	}
+	if origin != "stories" {
+		if err = QueueArchive(ctx, db, accountID, target.ID, message); err != nil {
+			return 0, false, err
+		}
+	}
 	if err := rescue.Observe(ctx, db, accountID, target.ID, message, origin); err != nil {
 		return 0, false, err
 	}

@@ -23,7 +23,9 @@ func (a *App) monitorFilter(ctx context.Context, accountID string, message *tg.M
 
 func (a *App) monitorFilterConfig(ctx context.Context, cfg map[string]any, accountID string, message *tg.Message, updates tg.UpdatesClass) (engine.Target, bool, error) {
 	media, err := telegram.MessageAttachment(message)
-	if err != nil {
+	if errors.Is(err, telegram.ErrNoMedia) && message != nil && message.Message != "" {
+		media.GroupID = telegram.MessageChannelID(message)
+	} else if err != nil {
 		return engine.Target{}, false, err
 	}
 	var rawID string
@@ -83,7 +85,7 @@ func (a *App) monitorFilterConfig(ctx context.Context, cfg map[string]any, accou
 	}
 	filters, _ := group["filters"].(map[string]any)
 	key := media.FilterKey()
-	if filters[key] == false || (key == "stickers" && filters[key] != true) {
+	if err == nil && (filters[key] == false || (key == "stickers" && filters[key] != true)) {
 		return engine.Target{}, false, nil
 	}
 	users, _ := group["trackUsers"].(map[string]any)

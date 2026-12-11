@@ -104,6 +104,13 @@ func (a Attachment) FilterKey() string {
 	}
 }
 
+func MessageChannelID(m *tg.Message) string {
+	if m == nil {
+		return ""
+	}
+	return markedHistoryPeer(m.PeerID)
+}
+
 func MessageAttachment(message *tg.Message) (Attachment, error) {
 	if message == nil || message.ID <= 0 {
 		return Attachment{}, ErrNoMedia

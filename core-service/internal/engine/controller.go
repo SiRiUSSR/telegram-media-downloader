@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/botnick/telegram-media-downloader/core-service/internal/posts"
 	"github.com/botnick/telegram-media-downloader/core-service/internal/telegram"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
@@ -963,8 +964,11 @@ func (c *Controller) accept(ctx context.Context, run *running, accountID string,
 		if !ok {
 			continue
 		}
-		if _, err := telegram.MessageAttachment(message); errors.Is(err, telegram.ErrNoMedia) {
-			continue
+		_, mediaErr := telegram.MessageAttachment(message)
+		if err := mediaErr; errors.Is(err, telegram.ErrNoMedia) {
+			if message.Message == "" {
+				continue
+			}
 		} else if err != nil {
 			return err
 		}
@@ -973,6 +977,26 @@ func (c *Controller) accept(ctx context.Context, run *running, accountID string,
 			return err
 		}
 		if !allowed {
+			continue
+		}
+		if obs, ok := posts.FromMessage(target.ID, message); ok {
+			obs.PTS = pts
+			skip := false
+			if telegram.IsHistoryRecovery(ctx) {
+				if err := c.reader.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM archive_messages WHERE channel_id=? AND message_id=?)", target.ID, message.ID).Scan(&skip); err != nil {
+					return err
+				}
+			}
+			if !skip {
+				if _, err := posts.Apply(ctx, c.work.writer, obs); err != nil {
+					return err
+				}
+				if err := QueueArchive(ctx, c.work.writer, accountID, target.ID, message); err != nil {
+					return err
+				}
+			}
+		}
+		if errors.Is(mediaErr, telegram.ErrNoMedia) {
 			continue
 		}
 		if !telegram.IsHistoryRecovery(ctx) {
