@@ -1968,10 +1968,10 @@ function _setGallerySubtitle(total) {
 // type tab, the pinned mode and the federation scope.
 function _galleryPageUrl(groupId, opts = {}) {
     const type = state.currentFilter && state.currentFilter !== 'all' ? state.currentFilter : 'all';
-    const common = `page=${opts.page ?? state.page}&limit=${opts.limit ?? FILES_PER_PAGE}&type=${encodeURIComponent(type)}${pinnedQs()}${_galleryScopeQs()}`;
+    const common = `order=${localStorage.getItem('publication-sort') || 'newest'}&page=${opts.page ?? state.page}&limit=${opts.limit ?? FILES_PER_PAGE}&type=${encodeURIComponent(type)}${pinnedQs()}${_galleryScopeQs()}`;
     if (state.searchQuery) {
         const g = groupId ? `&groupId=${encodeURIComponent(groupId)}` : '';
-        return `/api/downloads/search?q=${encodeURIComponent(state.searchQuery)}&order=newest&${common}${g}`;
+        return `/api/downloads/search?q=${encodeURIComponent(state.searchQuery)}&${common}${g}`;
     }
     return groupId
         ? `/api/downloads/${encodeURIComponent(groupId)}?${common}`
@@ -4149,6 +4149,9 @@ function setGalleryType(type) {
 
 // ============ Media Tabs ============
 function setupMediaTabs() {
+    const sort=document.createElement('select');sort.className='posts-select';sort.style.cssText='width:auto;margin:4px 12px;padding:6px';sort.setAttribute('aria-label','Порядок по дате публикации');
+    for(const [value,text] of [['newest','Сначала новые'],['oldest','Сначала старые']]){const option=document.createElement('option');option.value=value;option.textContent=text;sort.append(option);}
+    sort.value=localStorage.getItem('publication-sort')||'newest';sort.onchange=()=>{localStorage.setItem('publication-sort',sort.value);_reloadGallery();};document.getElementById('channel-posts-tab')?.after(sort);
     document.getElementById('channel-posts-tab')?.addEventListener('click',()=>{if(state.currentGroupId)openPosts(state.currentGroupId);});
     document.querySelectorAll('#media-tabs .tab-item[data-type]').forEach((tab) => {
         tab.setAttribute('role', 'button');

@@ -183,6 +183,7 @@ export async function decoratePostTiles(tiles, files) {
     }
 }
 export async function renderPosts(channel, id, query = {}) {
+    query={...query,order:query.order||localStorage.getItem('posts-publication-sort')||'newest'};
     const token = ++generation,
         root = ensurePostsPage(),
         head = node("header", "posts-header"),
@@ -213,6 +214,9 @@ export async function renderPosts(channel, id, query = {}) {
                 return;
             }
             body.replaceChildren();
+            const sort=node('select','posts-select');sort.setAttribute('aria-label','Порядок по дате публикации');sort.style.width='auto';
+            for(const [value,text] of [['newest','Сначала новые'],['oldest','Сначала старые']]){const opt=node('option','',text);opt.value=value;sort.append(opt);}
+            sort.value=query.order||localStorage.getItem('posts-publication-sort')||'newest';sort.onchange=()=>{localStorage.setItem('posts-publication-sort',sort.value);navigate('/posts/'+encodeURIComponent(channel)+'?order='+sort.value);};body.append(sort);
             const grid = node("div", "posts-grid");
             if (!rows.length)
                 body.append(
@@ -235,6 +239,7 @@ export async function renderPosts(channel, id, query = {}) {
                           ),
                 );
                 const copy = node("div", "posts-card-body");
+                copy.append(node('p','posts-muted',row.Date?new Date(row.Date*1000).toLocaleString():'Дата публикации неизвестна'));
                 copy.append(
                     node(
                         "p",
@@ -262,8 +267,7 @@ export async function renderPosts(channel, id, query = {}) {
                         navigate(
                             "/posts/" +
                                 encodeURIComponent(channel) +
-                                "?before=" +
-                                rows.at(-1).ID,
+                                "?offset=" + (Number(query.offset||0)+50) + '&order=' + sort.value,
                         ),
                     ),
                 );
@@ -296,6 +300,7 @@ export async function renderPosts(channel, id, query = {}) {
                 node("p", "posts-muted", "Описание отсутствует"),
             );
         const info = node("section", "posts-panel");
+        info.append(node('p','posts-muted',data.publishedAt?'Опубликовано · '+new Date(data.publishedAt*1000).toLocaleString():'Дата публикации неизвестна'));
         info.append(node("h2", "posts-label", "История публикации"));
         const select = node("select", "posts-select");
         select.setAttribute("aria-label", "Версия публикации");

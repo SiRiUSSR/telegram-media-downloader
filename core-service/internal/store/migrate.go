@@ -19,7 +19,7 @@ import (
 //go:embed schema.sql engine_schema.sql posts_schema.sql
 var schemaFS embed.FS
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 // SchemaVersion is the database schema this build writes. A full backup
 // records it, and restore refuses a backup from a newer schema.
@@ -408,11 +408,14 @@ func RunMigrations(ctx context.Context, db *sql.DB) (int, error) {
 	if _, err := tx.ExecContext(ctx, string(postSchema)); err != nil {
 		return 0, fmt.Errorf("create post archive: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE tgdl_schema_meta SET version=? WHERE version=1", schemaVersion); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE tgdl_schema_meta SET version=? WHERE version IN (1,2)", schemaVersion); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
+	}
+	if err := backfillPublicationDates(ctx, db); err != nil {
+		return 0, fmt.Errorf("recover publication dates: %w", err)
 	}
 	var version int
 	// The old runtime placed stories in the message ID namespace. Relocate

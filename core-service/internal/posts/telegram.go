@@ -17,6 +17,7 @@ func FromMessage(channel string, m *tg.Message) (Observation, bool) {
 		return Observation{}, false
 	}
 	o := Observation{Channel: channel, Kind: "message", ID: int64(m.ID), Date: int64(max(m.Date, m.EditDate)), Items: []Item{item}}
+	o.PublishedAt = int64(m.Date)
 	if m.GroupedID != 0 {
 		o.Kind = "album"
 		o.ID = m.GroupedID

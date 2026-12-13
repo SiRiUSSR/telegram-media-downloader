@@ -103,6 +103,12 @@ func (a *App) queryGalleryFiles(r *http.Request, q galleryQuery) ([]map[string]a
 	where, args := galleryNarrowing(q)
 	from := " FROM downloads d LEFT JOIN seekbar_sprites sb ON sb.download_id = d.id"
 	order := "d.created_at DESC, d.id DESC"
+	direction := "DESC"
+	if r.URL.Query().Get("order") == "oldest" {
+		direction = "ASC"
+	}
+	publicationDate := `COALESCE((SELECT MIN(pd.published_at) FROM archive_messages m JOIN archive_messages member ON member.post_id=m.post_id JOIN telegram_publication_dates pd ON pd.channel_id=member.channel_id AND pd.message_id=member.message_id WHERE m.channel_id=d.group_id AND m.message_id=d.message_id),(SELECT published_at FROM telegram_publication_dates WHERE channel_id=d.group_id AND message_id=d.message_id),CAST(strftime('%s',d.created_at) AS INTEGER))`
+	order = publicationDate + " " + direction + ",d.id " + direction
 	localColumns := `d.id, CAST(d.group_id AS TEXT) AS group_id, d.group_name, d.file_name,
         d.file_path, d.file_size, d.file_type, CAST(d.created_at AS TEXT) AS created_at,
         d.pending_until, d.rescued_at, d.pinned, sb.duration_sec, 'self' AS peer_id,
@@ -124,7 +130,7 @@ func (a *App) queryGalleryFiles(r *http.Request, q galleryQuery) ([]map[string]a
 			if total > 0 {
 				prefixMatches = true
 				from, where, args = ftsFrom, ftsWhere, ftsArgs
-				if !q.newest {
+				if !q.newest && r.URL.Query().Get("order") == "" {
 					order = "fts.rank, d.id ASC"
 				}
 			}
@@ -138,7 +144,7 @@ func (a *App) queryGalleryFiles(r *http.Request, q galleryQuery) ([]map[string]a
 	if peers {
 		// The legacy merged feed omits rescue metadata on both catalog sides.
 		localColumns = strings.Replace(localColumns, "d.pending_until, d.rescued_at", "NULL AS pending_until, NULL AS rescued_at", 1)
-		localColumns += ", CAST(strftime('%s', d.created_at) AS INTEGER) * 1000 AS sort_ts"
+		localColumns += ", (" + publicationDate + ") * 1000 AS sort_ts"
 		peerColumns := `d.remote_id AS id, d.group_id, d.group_name, d.file_name, d.file_path,
             d.file_size, d.file_type, d.created_at, NULL AS pending_until, NULL AS rescued_at,
             0 AS pinned, NULL AS duration_sec, d.peer_id, p.name AS peer_name,
@@ -156,7 +162,7 @@ func (a *App) queryGalleryFiles(r *http.Request, q galleryQuery) ([]map[string]a
 			" UNION ALL SELECT " + peerColumns + " FROM peer_downloads d LEFT JOIN peers p ON p.peer_id = d.peer_id WHERE " + peerWhere + ") d"
 		where, args = "1 = 1", append(args, peerArgs...)
 		localColumns = "d.id, d.group_id, d.group_name, d.file_name, d.file_path, d.file_size, d.file_type, d.created_at, d.pending_until, d.rescued_at, d.pinned, d.duration_sec, d.peer_id, d.peer_name"
-		order = "d.sort_ts DESC, d.id DESC"
+		order = "d.sort_ts " + direction + ", d.id " + direction
 	}
 	if q.pinnedFirst {
 		order = "d.pinned DESC, " + order

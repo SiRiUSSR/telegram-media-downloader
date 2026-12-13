@@ -100,12 +100,17 @@ func (a *App) listPosts(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, 400, "channel required")
 		return
 	}
-	cursor, _ := strconv.ParseInt(q.Get("before"), 10, 64)
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	offset = max(0, offset)
+	direction := "DESC"
+	if q.Get("order") == "oldest" {
+		direction = "ASC"
+	}
 	rows, err := a.db.Reader.QueryContext(r.Context(), `SELECT p.id,(SELECT substr(i.caption,1,180) FROM archive_items i WHERE i.snapshot_id=s.id AND i.caption<>'' ORDER BY message_id LIMIT 1),
  sum(i.media_kind='photo'),sum(i.media_kind='video'),
  coalesce((SELECT file_sha256 FROM archive_items WHERE snapshot_id=s.id AND file_sha256 IS NOT NULL ORDER BY media_kind='photo' DESC,message_id LIMIT 1),''),
- coalesce((SELECT media_kind FROM archive_items WHERE snapshot_id=s.id AND file_sha256 IS NOT NULL ORDER BY media_kind='photo' DESC,message_id LIMIT 1),''),s.source_date
- FROM archive_posts p JOIN archive_snapshots s ON s.post_id=p.id AND s.is_current=1 JOIN archive_items i ON i.snapshot_id=s.id WHERE p.channel_id=? AND (?=0 OR p.id<?) AND (?='' OR EXISTS (SELECT 1 FROM archive_messages m WHERE m.post_id=p.id AND m.message_id=?)) GROUP BY p.id ORDER BY p.id DESC LIMIT 50`, channel, cursor, cursor, message, message)
+ coalesce((SELECT media_kind FROM archive_items WHERE snapshot_id=s.id AND file_sha256 IS NOT NULL ORDER BY media_kind='photo' DESC,message_id LIMIT 1),''),coalesce(MIN(pub.published_at),0)
+ FROM archive_posts p JOIN archive_snapshots s ON s.post_id=p.id AND s.is_current=1 JOIN archive_items i ON i.snapshot_id=s.id LEFT JOIN (SELECT m.post_id,MIN(d.published_at) published_at FROM archive_messages m JOIN telegram_publication_dates d ON d.channel_id=m.channel_id AND d.message_id=m.message_id GROUP BY m.post_id) pub ON pub.post_id=p.id WHERE p.channel_id=? AND (?='' OR EXISTS (SELECT 1 FROM archive_messages m WHERE m.post_id=p.id AND m.message_id=?)) GROUP BY p.id ORDER BY MIN(pub.published_at) IS NULL,MIN(pub.published_at) `+direction+`,p.id `+direction+` LIMIT 50 OFFSET ?`, channel, message, message, offset)
 	if err != nil {
 		writeJSONError(w, 500, "list posts")
 		return
@@ -139,6 +144,11 @@ func (a *App) showPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	var published int64
+	if err = tx.QueryRowContext(ctx, "SELECT COALESCE(MIN(d.published_at),0) FROM archive_messages m JOIN telegram_publication_dates d ON d.channel_id=m.channel_id AND d.message_id=m.message_id WHERE m.post_id=?", id).Scan(&published); err != nil {
+		writeJSONError(w, 500, "read publication date")
+		return
+	}
 	rows, err := tx.QueryContext(ctx, "SELECT id,observed_at,is_current FROM archive_snapshots WHERE post_id=? ORDER BY id DESC", id)
 	if err != nil {
 		writeJSONError(w, 500, "read versions")
@@ -187,7 +197,7 @@ func (a *App) showPost(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, 500, "read items")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"versions": versions, "items": items, "selected": selected})
+	writeJSON(w, 200, map[string]any{"versions": versions, "items": items, "selected": selected, "publishedAt": published})
 }
 
 func (a *App) postFile(w http.ResponseWriter, r *http.Request) {

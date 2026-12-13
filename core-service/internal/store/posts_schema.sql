@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS archive_messages (
     post_id INTEGER NOT NULL REFERENCES archive_posts(id),
     PRIMARY KEY(channel_id,message_id)
 );
+CREATE INDEX IF NOT EXISTS archive_messages_post ON archive_messages(post_id);
 CREATE TABLE IF NOT EXISTS archive_files (
     sha256 TEXT PRIMARY KEY NOT NULL,
     byte_size INTEGER NOT NULL CHECK(byte_size >= 0)
@@ -44,4 +45,9 @@ CREATE TABLE IF NOT EXISTS archive_items (
     media_id TEXT NOT NULL,
     file_sha256 TEXT REFERENCES archive_files(sha256),
     PRIMARY KEY(snapshot_id,message_id)
+);
+CREATE TABLE IF NOT EXISTS telegram_publication_dates (
+ channel_id TEXT NOT NULL, message_id INTEGER NOT NULL,
+ published_at INTEGER NOT NULL CHECK(published_at>0),
+ PRIMARY KEY(channel_id,message_id)
 );

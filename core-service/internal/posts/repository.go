@@ -18,6 +18,7 @@ type Observation struct {
 	Channel, Kind string
 	ID, Date      int64
 	PTS           int
+	PublishedAt   int64
 	Items         []Item
 	Removed       []int
 }
@@ -93,6 +94,11 @@ func ApplyTx(ctx context.Context, tx *sql.Tx, o Observation) (int64, error) {
 	after := maps.Clone(before)
 	changedExisting := false
 	for _, i := range o.Items {
+		if o.PublishedAt > 0 {
+			if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO telegram_publication_dates(channel_id,message_id,published_at) VALUES(?,?,?)", o.Channel, i.MessageID, o.PublishedAt); err != nil {
+				return 0, err
+			}
+		}
 		old, ok := before[i.MessageID]
 		if o.Date > 0 {
 			r, e := tx.ExecContext(ctx, `INSERT INTO archive_message_clocks(channel_id,message_id,observed_source_date,source_pts) VALUES(?,?,?,?)
